@@ -39,7 +39,7 @@ from PyQt6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QFormLayout, QGrou
 
 SCRIPT_NAME = "Batch Stack"             # the name in SASpro's Scripts menu
 AUTHOR = "Astropotamus <potamus@astropotamus.com>"
-VERSION = "1.7 (2026-12-30)"
+VERSION = "1.8 (2026-12-30)"
 
 
 @dataclasses.dataclass
@@ -913,7 +913,7 @@ class Job(QThread):
                 if not self.stop.is_set():
                     self.scanned.emit(t)
                 self.ended.emit("The scan was stopped. Click Scan for targets to carry on."
-                                if self.stop.is_set() else f"{len(t)} targets found. Tick the ones to stack.")
+                                if self.stop.is_set() else f"{len(t)} targets found. Select the ones to stack.")
                 return
             darks, flats = load_calibration(self.engine, self.collect, self.line.emit)
             try:
@@ -1030,11 +1030,11 @@ class Window(QDialog):
         self.log = QPlainTextEdit(readOnly=True)
         self.log.setMaximumBlockCount(20000)
         self.b_scan = QPushButton("Scan for targets")
-        self.b_all, self.b_none = QPushButton("Tick all"), QPushButton("Untick all")
-        self.b_go, self.b_stop = QPushButton("Stack ticked targets"), QPushButton("Stop")
+        self.b_all, self.b_none = QPushButton("Select all"), QPushButton("Select none")
+        self.b_go, self.b_stop = QPushButton("Stack selected targets"), QPushButton("Stop")
         self.b_scan.clicked.connect(self.scan)
-        self.b_all.clicked.connect(lambda: self.tick(True))
-        self.b_none.clicked.connect(lambda: self.tick(False))
+        self.b_all.clicked.connect(lambda: self.select_all(True))
+        self.b_none.clicked.connect(lambda: self.select_all(False))
         self.b_go.clicked.connect(self.go)
         self.b_stop.clicked.connect(self.halt)
         row = QHBoxLayout()
@@ -1086,7 +1086,7 @@ class Window(QDialog):
     # ---- jobs ----
     def scan(self):
         if self.apply():
-            self.keep = {it.data(0, Qt.ItemDataRole.UserRole)[0] for it in self.items() if self.ticked(it)}
+            self.keep = {it.data(0, Qt.ItemDataRole.UserRole)[0] for it in self.items() if self.is_selected(it)}
             self.tree.clear()
             self.scanned = None
             self.start(None)
@@ -1145,10 +1145,10 @@ class Window(QDialog):
         return [self.tree.topLevelItem(i) for i in range(self.tree.topLevelItemCount())]
 
     @staticmethod
-    def ticked(it):
+    def is_selected(it):
         return it.checkState(0) == Qt.CheckState.Checked
 
-    def tick(self, on):
+    def select_all(self, on):
         for it in self.items():
             it.setCheckState(0, Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
 
@@ -1158,14 +1158,14 @@ class Window(QDialog):
         if self.scanned != self.list_key():
             self.scan()
             self.say("The settings changed, so the list is being made again. "
-                     "Then click Stack ticked targets once more.")
+                     "Then click Stack selected targets once more.")
             return
         # In the order shown, so the sorting also says what is stacked first.
-        picked = dict(it.data(0, Qt.ItemDataRole.UserRole) for it in self.items() if self.ticked(it))
+        picked = dict(it.data(0, Qt.ItemDataRole.UserRole) for it in self.items() if self.is_selected(it))
         if picked:
             self.start(picked)
         else:
-            self.status.setText("Tick at least one target first.")
+            self.status.setText("Select at least one target first.")
 
     def halt(self):
         if self.job is not None:
