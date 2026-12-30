@@ -1,6 +1,6 @@
 # Batch Stack for Seti Astro Suite Pro
 
-Stack many targets, one after another, in [Seti Astro Suite Pro](https://github.com/setiastro/setiastrosuitepro) (SASpro). Point it at your folder of light frames, tick the targets you want, and let it run.
+Stack many targets, one after another, in [Seti Astro Suite Pro](https://github.com/setiastro/setiastrosuitepro) (SASpro). Point it at your folder of light frames, select the targets you want, and let it run.
 
 It is meant as a fast test: stack everything, see what deserves more attention, then give those targets the full Stacking Suite. It uses SASpro's own Quick Stack engine, so it has no distortion correction, local normalization or drizzle.
 
@@ -10,7 +10,7 @@ It is meant as a fast test: stack everything, see what deserves more attention, 
 - Makes one stack for each filter, exposure and frame size, saved as a 32-bit FITS file.
 - Lines up on a well-matched frame, not just the first one, and lines up a target's filters on each other where it can.
 - Removes hot pixels, and evens out sky glow and patterns fixed to the camera, before stacking. Hot pixels can only be found if the frames drift a little.
-- Can use master or single darks and flats instead. The hot pixel and sky steps are then skipped, as they are if you untick **Even out the sky background**.
+- Can use master or single darks and flats instead. The hot pixel and sky steps are then skipped, as they are if you turn off **Even out the sky background**.
 - Uses your graphics card if SASpro can, otherwise the processor.
 - Skips stacks that are already done, so you can stop and carry on later.
 - Keeps a list of finished stacks in `stacks.csv` and a log in `batch_stack.log`.
@@ -43,7 +43,7 @@ Folders inside a target's folder are searched too. The folder name is used as th
 
 1. Choose your lights folder and a folder to save the stacks in. The save folder can't be inside the lights folder.
 2. Click **Scan for targets**.
-3. Tick the targets you want and click **Stack ticked targets**.
+3. Select the targets you want and click **Stack selected targets**.
 
 Your settings are remembered. To stack something again, delete or rename its old stack first.
 
