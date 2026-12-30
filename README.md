@@ -10,7 +10,7 @@ It is meant as a fast test: stack everything, see what deserves more attention, 
 - Makes one stack for each filter, exposure and frame size, saved as a 32-bit FITS file.
 - Lines up on a well-matched frame, not just the first one, and lines up a target's filters on each other where it can.
 - Removes hot pixels, and evens out sky glow and patterns fixed to the camera, before stacking. Hot pixels can only be found if the frames drift a little.
-- Can use master or single darks and flats instead. The hot pixel and sky steps are then skipped.
+- Can use master or single darks and flats instead. The hot pixel and sky steps are then skipped, as they are if you untick **Even out the sky background**.
 - Uses your graphics card if SASpro can, otherwise the processor.
 - Skips stacks that are already done, so you can stop and carry on later.
 - Keeps a list of finished stacks in `stacks.csv` and a log in `batch_stack.log`.
@@ -19,7 +19,7 @@ It reads your light frames and never changes, moves or deletes them.
 
 ## What you need
 
-- SASpro 2.3.4 or later. Written and tested with 2.3.4.
+- SASpro 2.3.4 or later. Tested with 2.3.4 and 2.3.7.
 - One folder per target inside your lights folder:
 
 ```

@@ -1,7 +1,7 @@
 """
 batch_stack.py - stack many targets, one after another, in Seti Astro Suite Pro.
 
-Uses SASpro's own Quick Stack engine (tested with SASpro 2.3.4). It reads your
+Uses SASpro's own Quick Stack engine (tested with SASpro 2.3.4 and 2.3.7). It reads your
 light frames and never changes, moves or deletes them.
 
 Add it to SASpro's Scripts menu, or run it from a command line with SASpro open:
@@ -39,7 +39,7 @@ from PyQt6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QFormLayout, QGrou
 
 SCRIPT_NAME = "Batch Stack"             # the name in SASpro's Scripts menu
 AUTHOR = "Astropotamus <potamus@astropotamus.com>"
-VERSION = "1.4 (2026-12-30)"
+VERSION = "1.6 (2026-12-30)"
 
 
 @dataclasses.dataclass
@@ -349,6 +349,28 @@ def even_out(plane, coef, pattern, rel):
     return np.where(np.isfinite(plane) & (plane != 0), plane - s - np.float32(rel) * pat, plane)
 
 
+def whole_mosaic(planes):
+    """A full-size gray image from a color mosaic's four planes, without its checkerboard."""
+    import cv2
+    import numpy as np
+    h, w = planes[0].shape
+    levels = [float(np.median(p[np.isfinite(p)][::11])) for p in planes]
+    out = np.empty((2 * h, 2 * w), np.float32)
+    for k, (p, level) in enumerate(zip(planes, levels)):
+        out[k // 2::2, k % 2::2] = np.nan_to_num(p, nan=level) - level
+    # A hot pixel stands alone: smoothed, it would pass for a star that never moves. A star also
+    # shows in the pixels beside it or, through a narrow filter, in the next ones of its color.
+    beside = np.float32([[1, 1, 1], [1, 0, 1], [1, 1, 1]]) / 8
+    same = np.zeros((5, 5), np.float32)
+    same[0, 2] = same[2, 0] = same[2, 4] = same[4, 2] = 0.25
+    part = out[::7, ::5]
+    noise = 1.4826 * float(np.median(np.abs(part - np.median(part))))
+    out[(out > 8 * noise) & (cv2.filter2D(out, -1, beside) < 0.11 * out)
+        & (cv2.filter2D(out, -1, same) < 0.11 * out)] = 0
+    k = np.float32([0.25, 0.5, 0.25])
+    return cv2.sepFilter2D(out, -1, k, k) + np.float32(np.mean(levels))
+
+
 class Survey:
     """The stars in each frame of a group, and the frame the rest line up on best."""
 
@@ -361,7 +383,10 @@ class Survey:
         self.paths = paths
 
         def flat(planes):
-            gray = np.nan_to_num(np.mean(planes, 0))
+            if len(planes) == 4:        # a color mosaic, at its full size as Quick Stack sees it:
+                gray = whole_mosaic(planes)     # at half size a small sensor's stars are too small to find
+            else:
+                gray = np.nan_to_num(np.mean(planes, 0))
             return engine.downsample_gray(gray, engine.solve_downsample(*gray.shape))
         self.flat = flat
 
@@ -420,8 +445,13 @@ class Survey:
         if lost:
             bad = sum(x[0] is None for x in seen)
             few = sum(x is not None and len(x[-1]) < 12 for x in self.stars)
-            log(f"    {lost} of {len(paths)} frames do not line up and are left out: {bad} unreadable, {few} with "
-                f"almost no stars, {max(0, lost - bad - few)} that show another part of the sky or are too poor")
+            why = (f"{bad} unreadable, {few} with almost no stars, {max(0, lost - bad - few)} that show another "
+                   "part of the sky or are too poor")
+            if tiles:
+                log(f"    {lost} of {len(paths)} frames do not line up and are left out: {why}")
+            else:                       # here the survey only picks the reference
+                log(f"    {lost} of {len(paths)} frames did not line up in a first check: {why}. "
+                    "Quick Stack tries them all again and lists the ones it skips.")
 
     def all_stars(self, k):
         """Frame k's star lists down to the faintest."""
