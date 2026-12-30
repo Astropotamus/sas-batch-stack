@@ -39,7 +39,7 @@ from PyQt6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QFormLayout, QGrou
 
 SCRIPT_NAME = "Batch Stack"             # the name in SASpro's Scripts menu
 AUTHOR = "Astropotamus <potamus@astropotamus.com>"
-VERSION = "1.6 (2026-12-30)"
+VERSION = "1.7 (2026-12-30)"
 
 
 @dataclasses.dataclass
@@ -533,28 +533,46 @@ def flatten_group(engine, paths, folder, log, step, stopped, shared=None):
     sv = Survey(engine, paths, log, step, stopped, shared, tiles=True)
     h, w = sv.shape
     use = [k for k in sv.use if np.isfinite(sv.tiles[k][0]).mean() > 0.5]
-    if len(use) < 3:
-        raise engine.NothingAligned(f"only {len(use)} of {len(paths)} frames could be lined up")
+    # A folder can hold raw frames and copies that are in color already, under the same
+    # header cards. Their pixels don't compare, so each kind is worked out on its own.
+    kinds = {}
+    for k in use:
+        kinds.setdefault(len(sv.tiles[k]), []).append(k)
+    names = {1: "single-plane", 3: "already in color", 4: "raw color"}
+    if len(kinds) > 1:
+        log("    These frames are of different kinds, each evened out on its own: "
+            + ", ".join(f"{len(ks)} {names.get(c, c)}" for c, ks in kinds.items()))
+        for c, ks in kinds.items():
+            if len(ks) < 3:
+                log(f"    Left out {len(ks)} {names.get(c, c)} frame(s): too few to tell sky from target")
+    use = [k for k in use if len(kinds[len(sv.tiles[k])]) >= 3]
+    if not use:
+        raise engine.NothingAligned(f"only {len(sv.use)} of {len(paths)} frames could be lined up")
     step(0, 0, "Separating sky from target")
     S, Si = np.diag([1 / w, 1 / h]), np.diag([w, h])
-    maps = []
-    for k in use:
-        T = np.asarray(sv.maps[k], float)
-        # Pixel centers are whole numbers in T; tiles count from the frame's edge.
-        t = T[:, 2] + 0.5 - T[:, :2] @ np.array([0.5, 0.5])
-        maps.append(np.c_[S @ T[:, :2] @ Si, S @ t])
-    fit = [solve_sky(np.stack([sv.tiles[k][c].ravel() for k in use]), maps)
-           for c in range(len(sv.tiles[use[0]]))]
-    planes = read_frame(paths[use[0]])[0]
-    ph, pw = planes[0].shape
     mid = np.array([w / 2, h / 2])
-    hot = hot_pixels([paths[k] for k in use],
-                     [(np.asarray(sv.maps[k])[:, :2] @ mid + np.asarray(sv.maps[k])[:, 2]) * (pw / w, ph / h)
-                      for k in use], step, stopped)
-    if hot is None:
-        log("    The frames hardly move against each other, so hot pixels can't be told from stars and stay.")
-    else:
-        log(f"    {sum(int(m.sum()) for m in hot):,} hot pixels removed from each frame")
+    todo = {}                           # frame -> (its planes' hot pixels, sky, pattern, level)
+    for ks in kinds.values():
+        if len(ks) < 3:
+            continue
+        maps = []
+        for k in ks:
+            T = np.asarray(sv.maps[k], float)
+            # Pixel centers are whole numbers in T; tiles count from the frame's edge.
+            t = T[:, 2] + 0.5 - T[:, :2] @ np.array([0.5, 0.5])
+            maps.append(np.c_[S @ T[:, :2] @ Si, S @ t])
+        fit = [solve_sky(np.stack([sv.tiles[k][c].ravel() for k in ks]), maps)
+               for c in range(len(sv.tiles[ks[0]]))]
+        ph, pw = read_frame(paths[ks[0]])[0][0].shape
+        hot = hot_pixels([paths[k] for k in ks],
+                         [(np.asarray(sv.maps[k])[:, :2] @ mid + np.asarray(sv.maps[k])[:, 2]) * (pw / w, ph / h)
+                          for k in ks], step, stopped)
+        if hot is None:
+            log("    The frames hardly move against each other, so hot pixels can't be told from stars and stay.")
+        else:
+            log(f"    {sum(int(m.sum()) for m in hot):,} hot pixels removed from each frame")
+        for j, k in enumerate(ks):
+            todo[k] = [(m, co[j], pat, rel[j]) for m, (co, pat, rel) in zip(hot or [None] * len(fit), fit)]
     out = [os.path.join(folder, f"{k:05d}.fits") for k in use]
 
     def cool(p, m):
@@ -563,8 +581,7 @@ def flatten_group(engine, paths, folder, log, step, stopped, shared=None):
 
     def write(j):
         planes, header, rebuild = read_frame(paths[use[j]])
-        planes = [even_out(cool(p, m), co[j], pat, rel[j])
-                  for p, m, (co, pat, rel) in zip(planes, hot or [None] * len(planes), fit)]
+        planes = [even_out(cool(p, m), co, pat, rel) for p, (m, co, pat, rel) in zip(planes, todo[use[j]])]
         fits.PrimaryHDU(rebuild(planes), header).writeto(out[j], overwrite=True, output_verify="silentfix")
         return True
     run_parallel(write, len(use), step, stopped, "Evening out the sky")
